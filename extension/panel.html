@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>评论与公开内容采集助手</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">评</div>
+      <div>
+        <h1>评论与内容采集助手</h1>
+        <p class="sub">B站 · 抖音 · 小红书评论 · 作品下载</p>
+      </div>
+    </div>
+    <div class="top-btns">
+      <button id="btnAiSettings" class="ghost sm" type="button">AI 设置</button>
+      <button id="btnOpenTab" class="ghost sm" type="button" title="在新标签页以宽屏模式打开">大窗</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button type="button" class="tab active" data-tab="comments">B站评论</button>
+    <button type="button" class="tab" data-tab="douyin">抖音评论</button>
+    <button type="button" class="tab" data-tab="xhs">小红书评论</button>
+    <button type="button" class="tab" data-tab="media">作品下载</button>
+  </nav>
+
+  <!-- 1. B 站评论采集 -->
+  <section id="tab-comments" class="pane active">
+    <div class="card">
+      <div class="seg">
+        <button type="button" class="seg-btn active" data-cmode="single">单视频评论</button>
+        <button type="button" class="seg-btn" data-cmode="keyword">关键词批量采</button>
+      </div>
+
+      <!-- 单视频 -->
+      <div id="cmSingleBox">
+        <div class="field">
+          <div class="label-row">
+            <label for="cmVideoInput">B 站视频链接或 BV 号</label>
+            <button id="btnCmCurrentTab" type="button" class="ghost xs">读取当前页</button>
+          </div>
+          <input id="cmVideoInput" type="text" placeholder="如：https://www.bilibili.com/video/BV1...">
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="cmSingleLimit">采集评论条数</label>
+            <input id="cmSingleLimit" type="number" min="1" max="500" value="50">
+          </div>
+          <div class="field">
+            <label for="cmSort">排序方式</label>
+            <select id="cmSort">
+              <option value="3" selected>按热度</option>
+              <option value="2">按时间</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 关键词批量 -->
+      <div id="cmKeywordBox" hidden>
+        <div class="field">
+          <label for="cmKeyword">搜索关键词</label>
+          <input id="cmKeyword" type="text" placeholder="如：有线耳机 或 成都 上班 vlog">
+        </div>
+        <div class="row3">
+          <div class="field">
+            <label for="cmVideoCount">视频数量</label>
+            <input id="cmVideoCount" type="number" min="1" max="20" value="5">
+          </div>
+          <div class="field">
+            <label for="cmPerVideo">每视频评论</label>
+            <input id="cmPerVideo" type="number" min="5" max="100" value="20">
+          </div>
+          <div class="field">
+            <label for="cmMinTotal">评论数门槛</label>
+            <input id="cmMinTotal" type="number" min="0" value="0" title="仅采总评论数不低于此值的视频，0表示不限">
+          </div>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnCmStart" type="button" class="primary">开始采集</button>
+        <button id="btnCmStop" type="button" class="ghost" hidden>停止</button>
+        <button id="btnCmCsv" type="button" class="ghost" disabled>导出 CSV</button>
+        <button id="btnCmJson" type="button" class="ghost" disabled>导出 JSON</button>
+      </div>
+      <button id="btnCmAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 整理观点摘要</button>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span>评论采集日志</span>
+        <span id="cmCount" class="badge">0 条</span>
+      </div>
+      <div id="cmAiSummary" class="ai-box" hidden></div>
+      <div id="cmLog" class="log"></div>
+    </div>
+  </section>
+
+  <!-- 2. 抖音评论采集 -->
+  <section id="tab-douyin" class="pane">
+    <div class="card">
+      <div class="seg">
+        <button type="button" class="seg-btn active" data-dymode="single">单视频评论</button>
+        <button type="button" class="seg-btn" data-dymode="keyword">关键词批量采</button>
+      </div>
+
+      <!-- 单视频 -->
+      <div id="dySingleBox">
+        <div class="field">
+          <div class="label-row">
+            <label for="dyVideoInput">抖音视频链接或作品 ID</label>
+            <button id="btnDyCurrentTab" type="button" class="ghost xs">读取当前页</button>
+          </div>
+          <input id="dyVideoInput" type="text" placeholder="如：https://www.douyin.com/video/73... 或作品ID/分享短链">
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="dySingleLimit">采集评论条数</label>
+            <input id="dySingleLimit" type="number" min="1" max="500" value="50">
+          </div>
+          <div class="field">
+            <label for="dySingleSort">排序方式</label>
+            <select id="dySingleSort">
+              <option value="default" selected>默认热度</option>
+              <option value="digg">按点赞数</option>
+              <option value="time">按时间</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 关键词批量 -->
+      <div id="dyKeywordBox" hidden>
+        <div class="field">
+          <label for="dyKeyword">搜索关键词</label>
+          <input id="dyKeyword" type="text" placeholder="如：有线耳机 或 成都 探店">
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="dyVideoCount">视频数量上限</label>
+            <input id="dyVideoCount" type="number" min="1" max="20" value="3">
+          </div>
+          <div class="field">
+            <label for="dyPerVideo">每视频评论</label>
+            <input id="dyPerVideo" type="number" min="5" max="100" value="20">
+          </div>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="dyMinTotal">评论数门槛</label>
+            <input id="dyMinTotal" type="number" min="0" value="0" title="仅采总评论数不低于此值的视频，0表示不限">
+          </div>
+          <div class="field">
+            <label for="dyKeywordSort">排序方式</label>
+            <select id="dyKeywordSort">
+              <option value="0" selected>综合排序</option>
+              <option value="1">最多点赞</option>
+              <option value="2">最新发布</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnDyStart" type="button" class="primary">开始采集</button>
+        <button id="btnDyStop" type="button" class="ghost" hidden>停止</button>
+        <button id="btnDyCsv" type="button" class="ghost" disabled>导出 CSV</button>
+        <button id="btnDyJson" type="button" class="ghost" disabled>导出 JSON</button>
+      </div>
+      <button id="btnDyAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 整理观点摘要</button>
+      <p class="hint">请先在当前浏览器登录 douyin.com；签名由页面上下文自动完成。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span>抖音评论日志</span>
+        <span id="dyCount" class="badge">0 条</span>
+      </div>
+      <div id="dyAiSummary" class="ai-box" hidden></div>
+      <div id="dyLog" class="log"></div>
+    </div>
+  </section>
+
+  <!-- 3. 小红书评论采集 -->
+  <section id="tab-xhs" class="pane">
+    <div class="card">
+      <div class="seg">
+        <button type="button" class="seg-btn active" data-xhsmode="single">单笔记评论</button>
+        <button type="button" class="seg-btn" data-xhsmode="keyword">关键词批量采</button>
+      </div>
+
+      <!-- 单笔记 -->
+      <div id="xhsSingleBox">
+        <div class="field">
+          <div class="label-row">
+            <label for="xhsNoteInput">小红书笔记链接或笔记 ID</label>
+            <button id="btnXhsCurrentTab" type="button" class="ghost xs">读取当前页</button>
+          </div>
+          <input id="xhsNoteInput" type="text" placeholder="如：https://www.xiaohongshu.com/explore/65... 或 24位笔记ID">
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="xhsSingleLimit">采集评论条数</label>
+            <input id="xhsSingleLimit" type="number" min="1" max="500" value="50">
+          </div>
+          <div class="field">
+            <label for="xhsSingleSort">排序方式</label>
+            <select id="xhsSingleSort">
+              <option value="default" selected>默认顺序</option>
+              <option value="like">按点赞数</option>
+              <option value="time">按时间</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 关键词批量 -->
+      <div id="xhsKeywordBox" hidden>
+        <div class="field">
+          <label for="xhsKeyword">搜索关键词</label>
+          <input id="xhsKeyword" type="text" placeholder="如：有线耳机 或 露营 装备">
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="xhsNoteCount">笔记数量上限</label>
+            <input id="xhsNoteCount" type="number" min="1" max="20" value="5">
+          </div>
+          <div class="field">
+            <label for="xhsPerNote">每笔记评论</label>
+            <input id="xhsPerNote" type="number" min="5" max="100" value="20">
+          </div>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="xhsMinTotal">评论数门槛</label>
+            <input id="xhsMinTotal" type="number" min="0" value="0" title="仅采总评论数不低于此值的笔记，0表示不限">
+          </div>
+          <div class="field">
+            <label for="xhsKeywordSort">排序方式</label>
+            <select id="xhsKeywordSort">
+              <option value="general" selected>综合排序</option>
+              <option value="popularity_descending">最热（点赞最多）</option>
+              <option value="time_descending">最新发布</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnXhsStart" type="button" class="primary">开始采集</button>
+        <button id="btnXhsStop" type="button" class="ghost" hidden>停止</button>
+        <button id="btnXhsCsv" type="button" class="ghost" disabled>导出 CSV</button>
+        <button id="btnXhsJson" type="button" class="ghost" disabled>导出 JSON</button>
+      </div>
+      <button id="btnXhsAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 整理观点摘要</button>
+      <p class="hint">请先在当前浏览器登录 xiaohongshu.com；签名由页面上下文自动完成。</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span>小红书评论日志</span>
+        <span id="xhsCount" class="badge">0 条</span>
+      </div>
+      <div id="xhsAiSummary" class="ai-box" hidden></div>
+      <div id="xhsLog" class="log"></div>
+    </div>
+  </section>
+
+  <!-- 4. 作品下载 -->
+  <section id="tab-media" class="pane">
+    <div class="card">
+      <div class="row2">
+        <div class="field">
+          <label for="mediaKind">作品类型</label>
+          <select id="mediaKind">
+            <option value="bili">B 站视频</option>
+            <option value="dy_video">抖音视频（无水印）</option>
+            <option value="dy_note">抖音图集（无水印原图）</option>
+          </select>
+        </div>
+        <div class="field" id="biliPartWrap">
+          <label for="mediaPart">B 站分 P</label>
+          <input id="mediaPart" type="number" min="1" value="1">
+        </div>
+      </div>
+      <div class="field">
+        <div class="label-row">
+          <label for="mediaInput">分享文本、作品链接或编号</label>
+          <button id="btnMediaCurrentTab" type="button" class="ghost xs">读取当前页</button>
+        </div>
+        <textarea id="mediaInput" rows="3" placeholder="粘贴 B 站 BV 号/链接，或抖音分享链接/作品链接"></textarea>
+      </div>
+      <button id="btnMediaDownload" type="button" class="primary full">开始下载</button>
+      <p class="hint">文件将保存到浏览器默认下载目录。下载抖音作品前请确保当前浏览器打开过 douyin.com。</p>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <span>下载日志</span>
+        <span id="mediaBadge" class="badge">就绪</span>
+      </div>
+      <div id="mediaLog" class="log"></div>
+    </div>
+  </section>
+</div>
+
+<!-- AI 设置弹窗 -->
+<div id="aiModal" class="modal" hidden>
+  <div class="modal-box">
+    <h2>AI 接口设置（默认 DeepSeek）</h2>
+    <div class="field">
+      <label for="aiBaseUrl">API 地址</label>
+      <input id="aiBaseUrl" type="text" placeholder="https://api.deepseek.com/v1">
+    </div>
+    <div class="field">
+      <label for="aiApiKey">API Key（仅存本机浏览器，不上传）</label>
+      <input id="aiApiKey" type="password" placeholder="sk-...">
+    </div>
+    <div class="field">
+      <label for="aiModel">模型名称</label>
+      <input id="aiModel" type="text" placeholder="deepseek-chat">
+    </div>
+    <div class="modal-actions">
+      <button id="btnAiClose" type="button" class="ghost">关闭</button>
+      <button id="btnAiSave" type="button" class="primary">保存</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="lib/panel.js"></script>
+</body>
+</html>

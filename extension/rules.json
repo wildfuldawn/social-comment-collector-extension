@@ -1,0 +1,58 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.bilibili.com/"
+        }
+      ]
+    },
+    "condition": {
+      "requestDomains": [
+        "api.bilibili.com",
+        "bilivideo.com",
+        "bilivideo.cn",
+        "hdslb.com"
+      ],
+      "resourceTypes": [
+        "xmlhttprequest",
+        "other",
+        "media"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Referer",
+          "operation": "set",
+          "value": "https://www.douyin.com/"
+        }
+      ]
+    },
+    "condition": {
+      "requestDomains": [
+        "www.douyin.com",
+        "douyinvod.com",
+        "douyinpic.com",
+        "byteimg.com",
+        "ibytedtos.com",
+        "zjcdn.com"
+      ],
+      "resourceTypes": [
+        "xmlhttprequest",
+        "other",
+        "media"
+      ]
+    }
+  }
+]
