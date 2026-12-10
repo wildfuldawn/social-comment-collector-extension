@@ -42,15 +42,48 @@ $('btnOpenTab').addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('panel.html') });
 });
 
-// ---------------- AI 设置 ----------------
+// ---------------- AI 设置与提示词持久化 ----------------
+const AI_PROMPT_IDS = ['cmAiPrompt', 'dyAiPrompt', 'xhsAiPrompt'];
+
 async function loadAiConfig() {
-  const r = await chrome.storage.local.get(['ai_base_url', 'ai_api_key', 'ai_model']);
+  const r = await chrome.storage.local.get(['ai_base_url', 'ai_api_key', 'ai_model', 'ai_custom_prompt']);
   return {
     apiBase: r.ai_base_url || 'https://api.deepseek.com/v1',
     apiKey: r.ai_api_key || '',
     model: r.ai_model || 'deepseek-chat',
+    prompt: r.ai_custom_prompt || '',
   };
 }
+
+function syncPromptInputs(val, sourceId = '') {
+  AI_PROMPT_IDS.forEach((id) => {
+    const el = $(id);
+    if (el && id !== sourceId) el.value = val;
+  });
+}
+
+async function initAiPromptInputs() {
+  const cfg = await loadAiConfig();
+  syncPromptInputs(cfg.prompt);
+  AI_PROMPT_IDS.forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      const val = el.value;
+      syncPromptInputs(val, id);
+      chrome.storage.local.set({ ai_custom_prompt: val });
+    });
+  });
+  ['btnCmPromptClear', 'btnDyPromptClear', 'btnXhsPromptClear'].forEach((btnId) => {
+    const btn = $(btnId);
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      syncPromptInputs('');
+      chrome.storage.local.set({ ai_custom_prompt: '' });
+    });
+  });
+}
+initAiPromptInputs();
 
 $('btnAiSettings').addEventListener('click', async () => {
   const cfg = await loadAiConfig();
@@ -219,9 +252,10 @@ $('btnCmAi').addEventListener('click', async () => {
   $('cmAiSummary').textContent = '正在调用 AI 整理评论观点摘要…';
   try {
     const cfg = await loadAiConfig();
-    const summary = await summarizeCommentsWithAI(collectedComments, cfg);
+    const prompt = ($('cmAiPrompt')?.value || '').trim();
+    const summary = await summarizeCommentsWithAI(collectedComments, { ...cfg, prompt });
     $('cmAiSummary').textContent = summary;
-    appendLog('cmLog', 'AI 观点摘要已生成', 'log-ok');
+    appendLog('cmLog', prompt ? 'AI 自定义分析已生成' : 'AI 观点摘要已生成', 'log-ok');
   } catch (e) {
     $('cmAiSummary').textContent = `整理失败：${e.message}`;
     appendLog('cmLog', `AI 整理失败：${e.message}`, 'log-err');
@@ -377,9 +411,10 @@ $('btnDyAi').addEventListener('click', async () => {
   $('dyAiSummary').textContent = '正在调用 AI 整理评论观点摘要…';
   try {
     const cfg = await loadAiConfig();
-    const summary = await summarizeCommentsWithAI(collectedDouyinComments, cfg);
+    const prompt = ($('dyAiPrompt')?.value || '').trim();
+    const summary = await summarizeCommentsWithAI(collectedDouyinComments, { ...cfg, prompt });
     $('dyAiSummary').textContent = summary;
-    appendLog('dyLog', 'AI 观点摘要已生成', 'log-ok');
+    appendLog('dyLog', prompt ? 'AI 自定义分析已生成' : 'AI 观点摘要已生成', 'log-ok');
   } catch (e) {
     $('dyAiSummary').textContent = `整理失败：${e.message}`;
     appendLog('dyLog', `AI 整理失败：${e.message}`, 'log-err');
@@ -510,9 +545,10 @@ $('btnXhsAi').addEventListener('click', async () => {
   $('xhsAiSummary').textContent = '正在调用 AI 整理评论观点摘要…';
   try {
     const cfg = await loadAiConfig();
-    const summary = await summarizeCommentsWithAI(collectedXhsComments, cfg);
+    const prompt = ($('xhsAiPrompt')?.value || '').trim();
+    const summary = await summarizeCommentsWithAI(collectedXhsComments, { ...cfg, prompt });
     $('xhsAiSummary').textContent = summary;
-    appendLog('xhsLog', 'AI 观点摘要已生成', 'log-ok');
+    appendLog('xhsLog', prompt ? 'AI 自定义分析已生成' : 'AI 观点摘要已生成', 'log-ok');
   } catch (e) {
     $('xhsAiSummary').textContent = `整理失败：${e.message}`;
     appendLog('xhsLog', `AI 整理失败：${e.message}`, 'log-err');

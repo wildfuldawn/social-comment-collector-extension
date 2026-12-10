@@ -89,7 +89,14 @@
         <button id="btnCmCsv" type="button" class="ghost" disabled>导出 CSV</button>
         <button id="btnCmJson" type="button" class="ghost" disabled>导出 JSON</button>
       </div>
-      <button id="btnCmAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 整理观点摘要</button>
+      <div class="ai-prompt-wrap">
+        <div class="label-row">
+          <label for="cmAiPrompt">AI 分析提示词（留空用默认摘要模板）</label>
+          <button id="btnCmPromptClear" type="button" class="ghost xs">清空</button>
+        </div>
+        <textarea id="cmAiPrompt" class="ai-prompt-input" rows="2" placeholder="如：提取高频差评与竞品提及，按正负面情感总结并给产品改进建议"></textarea>
+      </div>
+      <button id="btnCmAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 分析评论</button>
     </div>
 
     <div class="card">
@@ -173,7 +180,14 @@
         <button id="btnDyCsv" type="button" class="ghost" disabled>导出 CSV</button>
         <button id="btnDyJson" type="button" class="ghost" disabled>导出 JSON</button>
       </div>
-      <button id="btnDyAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 整理观点摘要</button>
+      <div class="ai-prompt-wrap">
+        <div class="label-row">
+          <label for="dyAiPrompt">AI 分析提示词（留空用默认摘要模板）</label>
+          <button id="btnDyPromptClear" type="button" class="ghost xs">清空</button>
+        </div>
+        <textarea id="dyAiPrompt" class="ai-prompt-input" rows="2" placeholder="如：提取高频差评与竞品提及，按正负面情感总结并给产品改进建议"></textarea>
+      </div>
+      <button id="btnDyAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 分析评论</button>
       <p class="hint">请先在当前浏览器登录 douyin.com；签名由页面上下文自动完成。</p>
     </div>
 
@@ -258,7 +272,14 @@
         <button id="btnXhsCsv" type="button" class="ghost" disabled>导出 CSV</button>
         <button id="btnXhsJson" type="button" class="ghost" disabled>导出 JSON</button>
       </div>
-      <button id="btnXhsAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 整理观点摘要</button>
+      <div class="ai-prompt-wrap">
+        <div class="label-row">
+          <label for="xhsAiPrompt">AI 分析提示词（留空用默认摘要模板）</label>
+          <button id="btnXhsPromptClear" type="button" class="ghost xs">清空</button>
+        </div>
+        <textarea id="xhsAiPrompt" class="ai-prompt-input" rows="2" placeholder="如：提取高频差评与竞品提及，按正负面情感总结并给产品改进建议"></textarea>
+      </div>
+      <button id="btnXhsAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 分析评论</button>
       <p class="hint">请先在当前浏览器登录 xiaohongshu.com；签名由页面上下文自动完成。</p>
     </div>
 

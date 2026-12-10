@@ -165,6 +165,19 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   background: #fff7f2; border: 1px solid #ffd8bf;
   font-size: 12.5px; line-height: 1.6; white-space: pre-wrap;
 }
+.ai-prompt-wrap {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.ai-prompt-wrap label {
+  font-size: 12px;
+  color: var(--text2);
+}
+.ai-prompt-input {
+  font-size: 12.5px;
+  line-height: 1.45;
+}
 
 .modal {
   position: fixed; inset: 0; background: rgba(0,0,0,.4);

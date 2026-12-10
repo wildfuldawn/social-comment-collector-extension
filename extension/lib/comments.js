@@ -220,11 +220,15 @@ export async function collectKeywordComments(keyword, {
   return { videoDone: doneVideos, comments: allComments };
 }
 
-export async function summarizeCommentsWithAI(comments, { apiBase, apiKey, model }) {
+export const DEFAULT_AI_PROMPT =
+  '请基于给定评论样本输出：1) 主要观点分类与占比估计；2) 高频痛点或槽点；3) 代表性原话摘录（3~5条）。';
+
+export async function summarizeCommentsWithAI(comments, { apiBase, apiKey, model, prompt = '' }) {
   if (!apiKey) throw new Error('请先在顶部「AI 设置」填写 DeepSeek 或兼容 API Key');
   const base = (apiBase || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
   const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
   const sample = comments.slice(0, 80).map((c, i) => `${i + 1}. [赞${c.点赞数}] ${c.评论内容}`).join('\n');
+  const taskPrompt = String(prompt || '').trim() || DEFAULT_AI_PROMPT;
   const r = await fetch(url, {
     method: 'POST',
     headers: {
@@ -234,13 +238,16 @@ export async function summarizeCommentsWithAI(comments, { apiBase, apiKey, model
     body: JSON.stringify({
       model: model || 'deepseek-chat',
       temperature: 0.2,
-      max_tokens: 900,
+      max_tokens: 1500,
       messages: [
         {
           role: 'system',
-          content: '你是严谨的公开评论整理助手。请基于给定评论样本输出：1) 主要观点分类与占比估计；2) 高频痛点或槽点；3) 代表性原话摘录（3~5条）。禁止编造未出现的观点。',
+          content: '你是严谨的公开评论分析助手。请严格基于用户提供的真实评论样本按要求进行分析，禁止编造样本中未出现的观点或数据。',
         },
-        { role: 'user', content: `共采集 ${comments.length} 条评论，以下为前 ${Math.min(80, comments.length)} 条样本：\n${sample}` },
+        {
+          role: 'user',
+          content: `分析要求：\n${taskPrompt}\n\n共采集 ${comments.length} 条评论，以下为前 ${Math.min(80, comments.length)} 条样本：\n${sample}`,
+        },
       ],
     }),
   });
