@@ -1,5 +1,5 @@
 /**
- * ISOLATED world 消息桥接脚本（注入到 douyin.com 与 xiaohongshu.com）。
+ * ISOLATED world 消息桥接脚本（注入到 douyin.com）。
  * 负责在侧边栏（chrome.tabs.sendMessage）与页面 MAIN world（window.postMessage）之间安全中继请求与响应。
  */
 (() => {

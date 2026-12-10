@@ -1,7 +1,6 @@
 import { downloadBiliVideo, downloadDouyinWork } from './media.js';
 import { collectVideoComments, collectKeywordComments, summarizeCommentsWithAI } from './comments.js';
 import { collectDouyinVideoComments, collectDouyinKeywordComments } from './douyin.js';
-import { collectXhsNoteComments, collectXhsKeywordComments } from './xhs.js';
 import { exportCsv, exportJson } from './export.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,7 +42,7 @@ $('btnOpenTab').addEventListener('click', () => {
 });
 
 // ---------------- AI 设置与提示词持久化 ----------------
-const AI_PROMPT_IDS = ['cmAiPrompt', 'dyAiPrompt', 'xhsAiPrompt'];
+const AI_PROMPT_IDS = ['cmAiPrompt', 'dyAiPrompt'];
 
 async function loadAiConfig() {
   const r = await chrome.storage.local.get(['ai_base_url', 'ai_api_key', 'ai_model', 'ai_custom_prompt']);
@@ -74,7 +73,7 @@ async function initAiPromptInputs() {
       chrome.storage.local.set({ ai_custom_prompt: val });
     });
   });
-  ['btnCmPromptClear', 'btnDyPromptClear', 'btnXhsPromptClear'].forEach((btnId) => {
+  ['btnCmPromptClear', 'btnDyPromptClear'].forEach((btnId) => {
     const btn = $(btnId);
     if (!btn) return;
     btn.addEventListener('click', () => {
@@ -264,7 +263,7 @@ $('btnCmAi').addEventListener('click', async () => {
   }
 });
 
-// ---------------- 4 & 5. 抖音 / 小红书评论采集（中立列名导出） ----------------
+// ---------------- 4. 抖音评论采集（中立列名导出） ----------------
 const NEUTRAL_COMMENT_HEADERS = [
   '序号', '关键词', '平台', '标题', '作品ID', '作者', '发布时间',
   '评论者', '评论内容', '点赞数', '回复数', '评论时间', 'IP属地', '链接',
@@ -420,139 +419,5 @@ $('btnDyAi').addEventListener('click', async () => {
     appendLog('dyLog', `AI 整理失败：${e.message}`, 'log-err');
   } finally {
     $('btnDyAi').disabled = false;
-  }
-});
-
-// 5. 小红书评论采集
-let xhsMode = 'single';
-let xhsStopFlag = false;
-let collectedXhsComments = [];
-
-document.querySelectorAll('#tab-xhs .seg-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('#tab-xhs .seg-btn').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    xhsMode = btn.dataset.xhsmode;
-    $('xhsSingleBox').hidden = xhsMode !== 'single';
-    $('xhsKeywordBox').hidden = xhsMode !== 'keyword';
-  });
-});
-
-$('btnXhsCurrentTab').addEventListener('click', async () => {
-  const url = await getActiveTabUrl();
-  if (url) $('xhsNoteInput').value = url;
-});
-
-$('btnXhsStop').addEventListener('click', () => {
-  xhsStopFlag = true;
-  $('btnXhsStop').disabled = true;
-  appendLog('xhsLog', '已请求停止采集，正在保存已采结果…');
-});
-
-$('btnXhsStart').addEventListener('click', async () => {
-  xhsStopFlag = false;
-  collectedXhsComments = [];
-  $('xhsLog').innerHTML = '';
-  $('xhsAiSummary').hidden = true;
-  $('btnXhsStart').disabled = true;
-  $('btnXhsStop').hidden = false;
-  $('btnXhsStop').disabled = false;
-  $('btnXhsCsv').disabled = true;
-  $('btnXhsJson').disabled = true;
-  $('btnXhsAi').disabled = true;
-  $('xhsCount').textContent = '采集中…';
-  $('xhsCount').className = 'badge';
-
-  try {
-    if (xhsMode === 'single') {
-      const input = $('xhsNoteInput').value.trim();
-      if (!input) throw new Error('请先粘贴小红书笔记链接/笔记 ID 或点「读取当前页」');
-      const limit = Math.max(1, Math.min(500, Number($('xhsSingleLimit').value) || 50));
-      const sortMode = $('xhsSingleSort').value || 'default';
-      const res = await collectXhsNoteComments(input, {
-        limit,
-        sortMode,
-        onLog: (m) => appendLog('xhsLog', m),
-        shouldStop: () => xhsStopFlag,
-      });
-      collectedXhsComments = res.comments;
-    } else {
-      const kw = $('xhsKeyword').value.trim();
-      if (!kw) throw new Error('请先输入搜索关键词');
-      const noteCount = Math.max(1, Math.min(20, Number($('xhsNoteCount').value) || 5));
-      const perNote = Math.max(5, Math.min(100, Number($('xhsPerNote').value) || 20));
-      const minTotal = Math.max(0, Number($('xhsMinTotal').value) || 0);
-      const sortMode = $('xhsKeywordSort').value || 'general';
-      const res = await collectXhsKeywordComments(kw, {
-        noteCount,
-        commentsPerNote: perNote,
-        minTotalComments: minTotal,
-        sortMode,
-        onLog: (m) => appendLog('xhsLog', m),
-        shouldStop: () => xhsStopFlag,
-      });
-      collectedXhsComments = res.comments;
-    }
-
-    $('xhsCount').textContent = `${collectedXhsComments.length} 条`;
-    $('xhsCount').className = collectedXhsComments.length ? 'badge ok' : 'badge err';
-    if (collectedXhsComments.length) {
-      $('btnXhsCsv').disabled = false;
-      $('btnXhsJson').disabled = false;
-      $('btnXhsAi').disabled = false;
-      const doneMsg = xhsStopFlag
-        ? `已停止采集，共保存 ${collectedXhsComments.length} 条一级评论`
-        : `采集完成，共获取 ${collectedXhsComments.length} 条一级评论`;
-      appendLog('xhsLog', doneMsg, 'log-ok');
-    } else {
-      appendLog('xhsLog', xhsStopFlag ? '已停止，未采集到评论' : '未采集到评论，请确认笔记公开且已登录 xiaohongshu.com', 'log-err');
-    }
-  } catch (e) {
-    if (e && e.code === 'STOPPED') {
-      $('xhsCount').textContent = `${collectedXhsComments.length} 条`;
-      $('xhsCount').className = collectedXhsComments.length ? 'badge ok' : 'badge';
-      appendLog('xhsLog', '已停止采集');
-    } else {
-      appendLog('xhsLog', `采集失败：${e.message}`, 'log-err');
-      $('xhsCount').textContent = '失败';
-      $('xhsCount').className = 'badge err';
-    }
-  } finally {
-    $('btnXhsStart').disabled = false;
-    $('btnXhsStop').hidden = true;
-    $('btnXhsStop').disabled = false;
-  }
-});
-
-$('btnXhsCsv').addEventListener('click', async () => {
-  if (!collectedXhsComments.length) return;
-  const rows = buildNeutralCommentRows(collectedXhsComments);
-  await exportCsv(NEUTRAL_COMMENT_HEADERS, rows, `小红书评论_${tsName()}.csv`);
-  appendLog('xhsLog', `已导出 CSV（${rows.length} 条）`, 'log-ok');
-});
-
-$('btnXhsJson').addEventListener('click', async () => {
-  if (!collectedXhsComments.length) return;
-  const rows = buildNeutralCommentRows(collectedXhsComments);
-  await exportJson({ exported_at: new Date().toISOString(), count: rows.length, comments: rows }, `小红书评论_${tsName()}.json`);
-  appendLog('xhsLog', `已导出 JSON（${rows.length} 条）`, 'log-ok');
-});
-
-$('btnXhsAi').addEventListener('click', async () => {
-  if (!collectedXhsComments.length) return;
-  $('btnXhsAi').disabled = true;
-  $('xhsAiSummary').hidden = false;
-  $('xhsAiSummary').textContent = '正在调用 AI 整理评论观点摘要…';
-  try {
-    const cfg = await loadAiConfig();
-    const prompt = ($('xhsAiPrompt')?.value || '').trim();
-    const summary = await summarizeCommentsWithAI(collectedXhsComments, { ...cfg, prompt });
-    $('xhsAiSummary').textContent = summary;
-    appendLog('xhsLog', prompt ? 'AI 自定义分析已生成' : 'AI 观点摘要已生成', 'log-ok');
-  } catch (e) {
-    $('xhsAiSummary').textContent = `整理失败：${e.message}`;
-    appendLog('xhsLog', `AI 整理失败：${e.message}`, 'log-err');
-  } finally {
-    $('btnXhsAi').disabled = false;
   }
 });

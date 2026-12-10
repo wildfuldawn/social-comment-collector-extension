@@ -14,13 +14,6 @@ const PLATFORM_CFG = {
     mainScript: 'content/douyin_main.js',
     globalApiKey: '__SC_DY_API__',
   },
-  xhs: {
-    label: '小红书',
-    homeUrl: 'https://www.xiaohongshu.com/explore',
-    urlPatterns: ['https://www.xiaohongshu.com/*', 'https://*.xiaohongshu.com/*'],
-    mainScript: 'content/xhs_main.js',
-    globalApiKey: '__SC_XHS_API__',
-  },
 };
 
 export class StopRequestedError extends Error {
@@ -250,21 +243,6 @@ export async function ensurePlatformTab(platform, {
     throw new PlatformError(
       `当前${cfg.label}标签页停留在人机验证页，请先切换到该标签页完成验证后重试`,
       'CAPTCHA',
-    );
-  }
-
-  // 小红书需等待 window._webmsxyw 初始化完成
-  if (platform === 'xhs' && pingResp.data && !pingResp.data.hasSigner) {
-    onLog('正在等待小红书页面签名函数就绪…');
-    for (let i = 0; i < 12; i++) {
-      await sleepWithStop(500, shouldStop);
-      if (shouldStop()) throw new StopRequestedError();
-      const check = await callPlatformTab(tab.id, platform, 'ping', {}, { shouldStop, timeoutMs: 4000 });
-      if (check.ok && check.data && check.data.hasSigner) return tab;
-    }
-    throw new PlatformError(
-      '小红书签名函数 window._webmsxyw 尚未就绪，请切换到 xiaohongshu.com 标签页刷新并确认登录状态后重试',
-      'SIGNER_NOT_READY',
     );
   }
 

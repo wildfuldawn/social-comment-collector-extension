@@ -13,7 +13,7 @@
       <div class="logo">评</div>
       <div>
         <h1>评论与内容采集助手</h1>
-        <p class="sub">B站 · 抖音 · 小红书评论 · 作品下载</p>
+        <p class="sub">B站 · 抖音评论 · 作品下载</p>
       </div>
     </div>
     <div class="top-btns">
@@ -25,7 +25,6 @@
   <nav class="tabs" role="tablist">
     <button type="button" class="tab active" data-tab="comments">B站评论</button>
     <button type="button" class="tab" data-tab="douyin">抖音评论</button>
-    <button type="button" class="tab" data-tab="xhs">小红书评论</button>
     <button type="button" class="tab" data-tab="media">作品下载</button>
   </nav>
 
@@ -201,99 +200,7 @@
     </div>
   </section>
 
-  <!-- 3. 小红书评论采集 -->
-  <section id="tab-xhs" class="pane">
-    <div class="card">
-      <div class="seg">
-        <button type="button" class="seg-btn active" data-xhsmode="single">单笔记评论</button>
-        <button type="button" class="seg-btn" data-xhsmode="keyword">关键词批量采</button>
-      </div>
-
-      <!-- 单笔记 -->
-      <div id="xhsSingleBox">
-        <div class="field">
-          <div class="label-row">
-            <label for="xhsNoteInput">小红书笔记链接或笔记 ID</label>
-            <button id="btnXhsCurrentTab" type="button" class="ghost xs">读取当前页</button>
-          </div>
-          <input id="xhsNoteInput" type="text" placeholder="如：https://www.xiaohongshu.com/explore/65... 或 24位笔记ID">
-        </div>
-        <div class="row2">
-          <div class="field">
-            <label for="xhsSingleLimit">采集评论条数</label>
-            <input id="xhsSingleLimit" type="number" min="1" max="500" value="50">
-          </div>
-          <div class="field">
-            <label for="xhsSingleSort">排序方式</label>
-            <select id="xhsSingleSort">
-              <option value="default" selected>默认顺序</option>
-              <option value="like">按点赞数</option>
-              <option value="time">按时间</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <!-- 关键词批量 -->
-      <div id="xhsKeywordBox" hidden>
-        <div class="field">
-          <label for="xhsKeyword">搜索关键词</label>
-          <input id="xhsKeyword" type="text" placeholder="如：有线耳机 或 露营 装备">
-        </div>
-        <div class="row2">
-          <div class="field">
-            <label for="xhsNoteCount">笔记数量上限</label>
-            <input id="xhsNoteCount" type="number" min="1" max="20" value="5">
-          </div>
-          <div class="field">
-            <label for="xhsPerNote">每笔记评论</label>
-            <input id="xhsPerNote" type="number" min="5" max="100" value="20">
-          </div>
-        </div>
-        <div class="row2">
-          <div class="field">
-            <label for="xhsMinTotal">评论数门槛</label>
-            <input id="xhsMinTotal" type="number" min="0" value="0" title="仅采总评论数不低于此值的笔记，0表示不限">
-          </div>
-          <div class="field">
-            <label for="xhsKeywordSort">排序方式</label>
-            <select id="xhsKeywordSort">
-              <option value="general" selected>综合排序</option>
-              <option value="popularity_descending">最热（点赞最多）</option>
-              <option value="time_descending">最新发布</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div class="btn-row">
-        <button id="btnXhsStart" type="button" class="primary">开始采集</button>
-        <button id="btnXhsStop" type="button" class="ghost" hidden>停止</button>
-        <button id="btnXhsCsv" type="button" class="ghost" disabled>导出 CSV</button>
-        <button id="btnXhsJson" type="button" class="ghost" disabled>导出 JSON</button>
-      </div>
-      <div class="ai-prompt-wrap">
-        <div class="label-row">
-          <label for="xhsAiPrompt">AI 分析提示词（留空用默认摘要模板）</label>
-          <button id="btnXhsPromptClear" type="button" class="ghost xs">清空</button>
-        </div>
-        <textarea id="xhsAiPrompt" class="ai-prompt-input" rows="2" placeholder="如：提取高频差评与竞品提及，按正负面情感总结并给产品改进建议"></textarea>
-      </div>
-      <button id="btnXhsAi" type="button" class="ghost full" style="margin-top:8px" disabled>用 DeepSeek AI 分析评论</button>
-      <p class="hint">请先在当前浏览器登录 xiaohongshu.com；签名由页面上下文自动完成。</p>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <span>小红书评论日志</span>
-        <span id="xhsCount" class="badge">0 条</span>
-      </div>
-      <div id="xhsAiSummary" class="ai-box" hidden></div>
-      <div id="xhsLog" class="log"></div>
-    </div>
-  </section>
-
-  <!-- 4. 作品下载 -->
+  <!-- 3. 作品下载 -->
   <section id="tab-media" class="pane">
     <div class="card">
       <div class="row2">
