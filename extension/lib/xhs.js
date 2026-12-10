@@ -82,7 +82,7 @@ export function parseXhsNoteInput(text) {
   return { noteId, xsecToken, xsecSource };
 }
 
-async function xhsRequest(tabId, method, path, body, { shouldStop, waitTurn }) {
+async function xhsRequest(tabId, method, path, body, { shouldStop, waitTurn, onLog = () => {} }) {
   await waitTurn(shouldStop);
   const resp = await callPlatformTab(tabId, 'xhs', 'request', {
     method,
@@ -91,6 +91,41 @@ async function xhsRequest(tabId, method, path, body, { shouldStop, waitTurn }) {
   }, { shouldStop });
 
   if (!resp.ok) {
+    // 命中 461/471 安全验证且拿到官方验证页地址时，主动打开验证页让用户手动滑块
+    if (resp.code === 'CAPTCHA') {
+      const verifyUrl = resp.data && resp.data.verifyUrl;
+      if (verifyUrl) {
+        try {
+          await chrome.tabs.create({ url: verifyUrl, active: true });
+          onLog('已自动打开小红书安全验证页，请手动完成滑块验证后重新点击「开始采集」');
+        } catch {}
+      } else {
+        try {
+          await chrome.tabs.update(tabId, { active: true });
+        } catch {}
+      }
+    }
+
+    // 区分“真未登录”与“刚重载插件未刷新页面缺少 x-s-common 导致的 -100”
+    if (resp.code === 'LOGIN_REQUIRED') {
+      const loggedIn = await hasXhsLoginCookie();
+      const hasXsCommon = Boolean(resp.data && resp.data.hasXsCommon);
+      if (loggedIn && !hasXsCommon) {
+        throw new PlatformError(
+          '小红书返回「登录已过期(-100)」，但检测到浏览器已有登录态；原因是刚安装/重载插件后未刷新小红书页面，缺少 x-s-common 签名头。请先按 F5 刷新一次 xiaohongshu.com 页面后再点「开始采集」',
+          'LOGIN_REQUIRED',
+          resp.status || 0,
+        );
+      }
+      if (loggedIn) {
+        throw new PlatformError(
+          '小红书返回「登录已过期(-100)」，可能是当前网页登录态已失效或触发风控。请在小红书页面按 F5 刷新，或在顶部搜索框手动搜索一次（若弹出登录/滑块请先完成）后再重试',
+          'LOGIN_REQUIRED',
+          resp.status || 0,
+        );
+      }
+    }
+
     throw new PlatformError(resp.error || '小红书接口请求失败', resp.code || '', resp.status || 0);
   }
   return resp.data || {};
@@ -269,7 +304,7 @@ export async function collectXhsNoteComments(idOrUrl, {
         'GET',
         `/api/sns/web/v2/comment/page?${qs.toString()}`,
         undefined,
-        { shouldStop, waitTurn: limiter },
+        { shouldStop, waitTurn: limiter, onLog },
       );
     } catch (err) {
       if (err instanceof StopRequestedError) {
@@ -373,6 +408,9 @@ export async function searchXhsNotesByKeyword(keyword, {
       search_id: searchId,
       sort: sortMode || 'general',
       note_type: 0,
+      ext_flags: [],
+      geo: '',
+      image_formats: ['jpg', 'webp', 'avif'],
     };
 
     let j;
@@ -380,10 +418,33 @@ export async function searchXhsNotesByKeyword(keyword, {
       j = await xhsRequest(activeTabId, 'POST', '/api/sns/web/v1/search/notes', body, {
         shouldStop,
         waitTurn: limiter,
+        onLog,
       });
     } catch (err) {
       if (err instanceof StopRequestedError) break;
-      throw err;
+      // 若直接请求返回 -100/风控，检查页面被动截获缓存中是否已有该关键词近 5 分钟的真实搜索响应
+      if (page === 1 && err instanceof PlatformError && (err.code === 'LOGIN_REQUIRED' || err.code === 'CAPTCHA')) {
+        try {
+          const capResp = await callPlatformTab(activeTabId, 'xhs', 'getCaptures', { endpoint: 'search' }, { shouldStop, timeoutMs: 3000 });
+          const caps = (capResp && capResp.ok && Array.isArray(capResp.data)) ? capResp.data : [];
+          const fresh = [...caps].reverse().find(
+            (c) => c && Date.now() - c.ts < 5 * 60 * 1000 &&
+              c.data && c.data.data && Array.isArray(c.data.data.items) && c.data.data.items.length &&
+              (!c.reqMeta || !c.reqMeta.keyword || c.reqMeta.keyword === keyword),
+          );
+          if (fresh) {
+            onLog(`检测到页面刚截获的「${keyword}」搜索结果，自动复用该结果继续采集…`);
+            j = fresh.data;
+          } else {
+            throw err;
+          }
+        } catch (capErr) {
+          if (capErr === err) throw err;
+          throw err;
+        }
+      } else {
+        throw err;
+      }
     }
 
     const data = j.data || {};

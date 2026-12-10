@@ -51,6 +51,11 @@ async function douyinRequest(tabId, path, params, { shouldStop, waitTurn }) {
   }, { shouldStop });
 
   if (!resp.ok) {
+    if (resp.code === 'CAPTCHA') {
+      try {
+        await chrome.tabs.update(tabId, { active: true });
+      } catch {}
+    }
     throw new PlatformError(resp.error || '抖音接口请求失败', resp.code || '', resp.status || 0);
   }
   const j = resp.data || {};
