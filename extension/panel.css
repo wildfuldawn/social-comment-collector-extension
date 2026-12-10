@@ -160,6 +160,13 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .log-err { color: var(--err); }
 .log-ok { color: var(--ok); }
 
+.ai-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
 .ai-box {
   margin-bottom: 10px; padding: 10px 12px; border-radius: 8px;
   background: #fff7f2; border: 1px solid #ffd8bf;

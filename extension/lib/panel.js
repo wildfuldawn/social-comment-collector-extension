@@ -1,7 +1,7 @@
 import { downloadBiliVideo, downloadDouyinWork } from './media.js';
 import { collectVideoComments, collectKeywordComments, summarizeCommentsWithAI } from './comments.js';
 import { collectDouyinVideoComments, collectDouyinKeywordComments } from './douyin.js';
-import { exportCsv, exportJson } from './export.js';
+import { exportCsv, exportJson, exportText } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -143,10 +143,37 @@ $('btnMediaDownload').addEventListener('click', async () => {
   }
 });
 
+function buildAiExtraCsvRows(aiResult) {
+  if (!aiResult || !aiResult.summary) return [];
+  const rows = [
+    [''],
+    ['AI分析提示词', aiResult.prompt || '（默认观点摘要模板）'],
+  ];
+  const lines = String(aiResult.summary).split(/\r?\n/).filter((l) => l.trim() !== '');
+  lines.forEach((line, idx) => {
+    rows.push([idx === 0 ? 'AI分析结果' : '', line]);
+  });
+  return rows;
+}
+
+function buildAiReportText(platform, count, aiResult) {
+  return [
+    `平台：${platform}`,
+    `评论样本数：${count} 条`,
+    `生成时间：${new Date().toLocaleString()}`,
+    `分析提示词：${aiResult.prompt || '（默认观点摘要模板）'}`,
+    '',
+    '================ AI 分析结果 ================',
+    aiResult.summary,
+    '',
+  ].join('\r\n');
+}
+
 // ---------------- 3. B 站评论采集 ----------------
 let cmMode = 'single';
 let cmStopFlag = false;
 let collectedComments = [];
+let cmAiResult = null;
 
 document.querySelectorAll('#tab-comments .seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -171,8 +198,10 @@ $('btnCmStop').addEventListener('click', () => {
 $('btnCmStart').addEventListener('click', async () => {
   cmStopFlag = false;
   collectedComments = [];
+  cmAiResult = null;
   $('cmLog').innerHTML = '';
-  $('cmAiSummary').hidden = true;
+  $('cmAiWrap').hidden = true;
+  $('cmAiSummary').textContent = '';
   $('btnCmStart').disabled = true;
   $('btnCmStop').hidden = false;
   $('btnCmCsv').disabled = true;
@@ -234,28 +263,53 @@ $('btnCmCsv').addEventListener('click', async () => {
   if (!collectedComments.length) return;
   const headers = ['序号', '关键词', '视频标题', 'BV号', 'UP主', '发布时间', '评论者', '评论内容', '点赞数', '回复数', '评论时间', 'IP属地', '视频链接'];
   const rows = collectedComments.map((c, i) => ({ 序号: i + 1, ...c }));
-  await exportCsv(headers, rows, `B站评论_${tsName()}.csv`);
-  appendLog('cmLog', `已导出 CSV（${rows.length} 条）`, 'log-ok');
+  const extraRows = buildAiExtraCsvRows(cmAiResult);
+  await exportCsv(headers, rows, `B站评论_${tsName()}.csv`, extraRows);
+  appendLog('cmLog', `已导出 CSV（${rows.length} 条${extraRows.length ? '，已附带 AI 分析结果' : ''}）`, 'log-ok');
 });
 
 $('btnCmJson').addEventListener('click', async () => {
   if (!collectedComments.length) return;
-  await exportJson({ exported_at: new Date().toISOString(), count: collectedComments.length, comments: collectedComments }, `B站评论_${tsName()}.json`);
-  appendLog('cmLog', `已导出 JSON（${collectedComments.length} 条）`, 'log-ok');
+  const payload = {
+    exported_at: new Date().toISOString(),
+    count: collectedComments.length,
+    ...(cmAiResult ? { ai_prompt: cmAiResult.prompt || '默认摘要模板', ai_summary: cmAiResult.summary } : {}),
+    comments: collectedComments,
+  };
+  await exportJson(payload, `B站评论_${tsName()}.json`);
+  appendLog('cmLog', `已导出 JSON（${collectedComments.length} 条${cmAiResult ? '，已附带 AI 分析结果' : ''}）`, 'log-ok');
+});
+
+$('btnCmAiCopy').addEventListener('click', async () => {
+  if (!cmAiResult || !cmAiResult.summary) return;
+  try {
+    await navigator.clipboard.writeText(cmAiResult.summary);
+    appendLog('cmLog', 'AI 分析结果已复制到剪贴板', 'log-ok');
+  } catch (e) {
+    appendLog('cmLog', `复制失败：${e.message}`, 'log-err');
+  }
+});
+
+$('btnCmAiExport').addEventListener('click', async () => {
+  if (!cmAiResult || !cmAiResult.summary) return;
+  await exportText(buildAiReportText('B站', collectedComments.length, cmAiResult), `B站评论_AI分析_${tsName()}.txt`);
+  appendLog('cmLog', '已单独导出 AI 分析报告 (.txt)', 'log-ok');
 });
 
 $('btnCmAi').addEventListener('click', async () => {
   if (!collectedComments.length) return;
   $('btnCmAi').disabled = true;
-  $('cmAiSummary').hidden = false;
-  $('cmAiSummary').textContent = '正在调用 AI 整理评论观点摘要…';
+  $('cmAiWrap').hidden = false;
+  $('cmAiSummary').textContent = '正在调用 AI 分析评论…';
   try {
     const cfg = await loadAiConfig();
     const prompt = ($('cmAiPrompt')?.value || '').trim();
     const summary = await summarizeCommentsWithAI(collectedComments, { ...cfg, prompt });
+    cmAiResult = { prompt, summary };
     $('cmAiSummary').textContent = summary;
-    appendLog('cmLog', prompt ? 'AI 自定义分析已生成' : 'AI 观点摘要已生成', 'log-ok');
+    appendLog('cmLog', prompt ? 'AI 自定义分析已生成（再点导出 CSV/JSON 会自动附带）' : 'AI 观点摘要已生成（再点导出 CSV/JSON 会自动附带）', 'log-ok');
   } catch (e) {
+    cmAiResult = null;
     $('cmAiSummary').textContent = `整理失败：${e.message}`;
     appendLog('cmLog', `AI 整理失败：${e.message}`, 'log-err');
   } finally {
@@ -292,6 +346,7 @@ function buildNeutralCommentRows(list) {
 let dyMode = 'single';
 let dyStopFlag = false;
 let collectedDouyinComments = [];
+let dyAiResult = null;
 
 document.querySelectorAll('#tab-douyin .seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -317,8 +372,10 @@ $('btnDyStop').addEventListener('click', () => {
 $('btnDyStart').addEventListener('click', async () => {
   dyStopFlag = false;
   collectedDouyinComments = [];
+  dyAiResult = null;
   $('dyLog').innerHTML = '';
-  $('dyAiSummary').hidden = true;
+  $('dyAiWrap').hidden = true;
+  $('dyAiSummary').textContent = '';
   $('btnDyStart').disabled = true;
   $('btnDyStop').hidden = false;
   $('btnDyStop').disabled = false;
@@ -392,29 +449,54 @@ $('btnDyStart').addEventListener('click', async () => {
 $('btnDyCsv').addEventListener('click', async () => {
   if (!collectedDouyinComments.length) return;
   const rows = buildNeutralCommentRows(collectedDouyinComments);
-  await exportCsv(NEUTRAL_COMMENT_HEADERS, rows, `抖音评论_${tsName()}.csv`);
-  appendLog('dyLog', `已导出 CSV（${rows.length} 条）`, 'log-ok');
+  const extraRows = buildAiExtraCsvRows(dyAiResult);
+  await exportCsv(NEUTRAL_COMMENT_HEADERS, rows, `抖音评论_${tsName()}.csv`, extraRows);
+  appendLog('dyLog', `已导出 CSV（${rows.length} 条${extraRows.length ? '，已附带 AI 分析结果' : ''}）`, 'log-ok');
 });
 
 $('btnDyJson').addEventListener('click', async () => {
   if (!collectedDouyinComments.length) return;
   const rows = buildNeutralCommentRows(collectedDouyinComments);
-  await exportJson({ exported_at: new Date().toISOString(), count: rows.length, comments: rows }, `抖音评论_${tsName()}.json`);
-  appendLog('dyLog', `已导出 JSON（${rows.length} 条）`, 'log-ok');
+  const payload = {
+    exported_at: new Date().toISOString(),
+    count: rows.length,
+    ...(dyAiResult ? { ai_prompt: dyAiResult.prompt || '默认摘要模板', ai_summary: dyAiResult.summary } : {}),
+    comments: rows,
+  };
+  await exportJson(payload, `抖音评论_${tsName()}.json`);
+  appendLog('dyLog', `已导出 JSON（${rows.length} 条${dyAiResult ? '，已附带 AI 分析结果' : ''}）`, 'log-ok');
+});
+
+$('btnDyAiCopy').addEventListener('click', async () => {
+  if (!dyAiResult || !dyAiResult.summary) return;
+  try {
+    await navigator.clipboard.writeText(dyAiResult.summary);
+    appendLog('dyLog', 'AI 分析结果已复制到剪贴板', 'log-ok');
+  } catch (e) {
+    appendLog('dyLog', `复制失败：${e.message}`, 'log-err');
+  }
+});
+
+$('btnDyAiExport').addEventListener('click', async () => {
+  if (!dyAiResult || !dyAiResult.summary) return;
+  await exportText(buildAiReportText('抖音', collectedDouyinComments.length, dyAiResult), `抖音评论_AI分析_${tsName()}.txt`);
+  appendLog('dyLog', '已单独导出 AI 分析报告 (.txt)', 'log-ok');
 });
 
 $('btnDyAi').addEventListener('click', async () => {
   if (!collectedDouyinComments.length) return;
   $('btnDyAi').disabled = true;
-  $('dyAiSummary').hidden = false;
-  $('dyAiSummary').textContent = '正在调用 AI 整理评论观点摘要…';
+  $('dyAiWrap').hidden = false;
+  $('dyAiSummary').textContent = '正在调用 AI 分析评论…';
   try {
     const cfg = await loadAiConfig();
     const prompt = ($('dyAiPrompt')?.value || '').trim();
     const summary = await summarizeCommentsWithAI(collectedDouyinComments, { ...cfg, prompt });
+    dyAiResult = { prompt, summary };
     $('dyAiSummary').textContent = summary;
-    appendLog('dyLog', prompt ? 'AI 自定义分析已生成' : 'AI 观点摘要已生成', 'log-ok');
+    appendLog('dyLog', prompt ? 'AI 自定义分析已生成（再点导出 CSV/JSON 会自动附带）' : 'AI 观点摘要已生成（再点导出 CSV/JSON 会自动附带）', 'log-ok');
   } catch (e) {
+    dyAiResult = null;
     $('dyAiSummary').textContent = `整理失败：${e.message}`;
     appendLog('dyLog', `AI 整理失败：${e.message}`, 'log-err');
   } finally {

@@ -103,7 +103,16 @@
         <span>评论采集日志</span>
         <span id="cmCount" class="badge">0 条</span>
       </div>
-      <div id="cmAiSummary" class="ai-box" hidden></div>
+      <div id="cmAiWrap" hidden>
+        <div class="ai-actions">
+          <span class="hint" style="margin:0">AI 分析结果（导出 CSV / JSON 时会自动附带）</span>
+          <div>
+            <button id="btnCmAiCopy" type="button" class="ghost xs">复制</button>
+            <button id="btnCmAiExport" type="button" class="ghost xs">单独导出 TXT</button>
+          </div>
+        </div>
+        <div id="cmAiSummary" class="ai-box"></div>
+      </div>
       <div id="cmLog" class="log"></div>
     </div>
   </section>
@@ -195,7 +204,16 @@
         <span>抖音评论日志</span>
         <span id="dyCount" class="badge">0 条</span>
       </div>
-      <div id="dyAiSummary" class="ai-box" hidden></div>
+      <div id="dyAiWrap" hidden>
+        <div class="ai-actions">
+          <span class="hint" style="margin:0">AI 分析结果（导出 CSV / JSON 时会自动附带）</span>
+          <div>
+            <button id="btnDyAiCopy" type="button" class="ghost xs">复制</button>
+            <button id="btnDyAiExport" type="button" class="ghost xs">单独导出 TXT</button>
+          </div>
+        </div>
+        <div id="dyAiSummary" class="ai-box"></div>
+      </div>
       <div id="dyLog" class="log"></div>
     </div>
   </section>

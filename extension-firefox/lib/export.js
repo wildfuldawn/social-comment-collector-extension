@@ -129,7 +129,7 @@ export function triggerDownloadBlob(blob, filename) {
   });
 }
 
-export function exportCsv(headers, rows, filename) {
+export function exportCsv(headers, rows, filename, extraRows = []) {
   const esc = (v) => {
     const s = String(v ?? '').replace(/\r?\n/g, ' ');
     return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -138,7 +138,19 @@ export function exportCsv(headers, rows, filename) {
   for (const r of rows) {
     lines.push(headers.map((h) => esc(r[h])).join(','));
   }
+  for (const extra of extraRows) {
+    if (Array.isArray(extra)) {
+      lines.push(extra.map(esc).join(','));
+    } else {
+      lines.push(esc(extra));
+    }
+  }
   const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  return triggerDownloadBlob(blob, filename);
+}
+
+export function exportText(text, filename) {
+  const blob = new Blob(['\ufeff' + String(text ?? '')], { type: 'text/plain;charset=utf-8' });
   return triggerDownloadBlob(blob, filename);
 }
 
