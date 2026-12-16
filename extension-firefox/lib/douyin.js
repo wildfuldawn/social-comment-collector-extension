@@ -250,8 +250,11 @@ function extractSearchVideos(dataList) {
         id,
         title: String(info.desc || '').replace(/\r?\n/g, ' ').trim() || id,
         author: String((info.author && info.author.nickname) || ''),
+        create_time: Number(info.create_time || 0),
         published_at: fmtTimestamp(info.create_time),
         total_comments: parseCount(info.statistics && info.statistics.comment_count),
+        digg_count: parseCount(info.statistics && info.statistics.digg_count),
+        collect_count: parseCount(info.statistics && info.statistics.collect_count),
         url: isNote
           ? `https://www.douyin.com/note/${id}`
           : `https://www.douyin.com/video/${id}`,
@@ -261,9 +264,24 @@ function extractSearchVideos(dataList) {
   return out;
 }
 
+const DY_SORT_LABELS = {
+  0: '综合排序',
+  1: '最多点赞',
+  2: '最新发布',
+  comment: '最多评论',
+  collect: '最多收藏',
+};
+const DY_TIME_LABELS = {
+  0: '不限',
+  1: '一天内',
+  7: '一周内',
+  180: '半年内',
+};
+
 export async function searchDouyinVideosByKeyword(keyword, {
   maxCandidates = 20,
-  sortType = '0',
+  sortType = '0',     // '0'=综合, '1'=最多点赞, '2'=最新发布, 'comment'=最多评论, 'collect'=最多收藏
+  publishTime = '0',  // '0'=不限, '1'=一天内, '7'=一周内, '180'=半年内
   tabId = null,
   onLog = () => {},
   shouldStop = () => false,
@@ -276,21 +294,39 @@ export async function searchDouyinVideosByKeyword(keyword, {
     activeTabId = tab.id;
   }
 
+  const sortKey = String(sortType || '0');
+  const apiSort = (sortKey === '1' || sortKey === '2') ? sortKey : '0';
+  const pubDays = Number(publishTime) || 0;
+  const pubKey = String(pubDays);
+  const hasFilter = apiSort !== '0' || pubDays > 0;
+  const cutoffSec = pubDays > 0 ? Math.floor(Date.now() / 1000) - pubDays * 86400 : 0;
+
+  // 若用户选择“最多评论/最多收藏”客户端重排，多取一些候选以提高排序质量
+  const targetPool = (sortKey === 'comment' || sortKey === 'collect')
+    ? Math.max(maxCandidates, 40)
+    : maxCandidates;
+
   const candidates = [];
   const seen = new Set();
   let offset = 0;
   let searchPath = '/aweme/v1/web/general/search/';
 
-  for (let page = 1; page <= MAX_PAGES && candidates.length < maxCandidates; page++) {
+  for (let page = 1; page <= MAX_PAGES && candidates.length < targetPool; page++) {
     if (shouldStop()) break;
     const params = {
       keyword,
       search_channel: 'aweme_video_web',
       count: 20,
       offset,
+      sort_type: apiSort,
+      publish_time: pubKey,
     };
-    if (sortType && String(sortType) !== '0') {
-      params.sort_type = String(sortType);
+    if (hasFilter) {
+      params.is_filter_search = '1';
+      params.filter_selected = JSON.stringify({
+        sort_type: apiSort,
+        publish_time: pubKey,
+      });
     }
 
     let j;
@@ -332,15 +368,22 @@ export async function searchDouyinVideosByKeyword(keyword, {
     if (!items.length) break;
     for (const it of items) {
       if (seen.has(it.id)) continue;
+      if (cutoffSec > 0 && it.create_time > 0 && it.create_time < cutoffSec) continue;
       seen.add(it.id);
       candidates.push(it);
-      if (candidates.length >= maxCandidates) break;
+      if (candidates.length >= targetPool) break;
     }
 
     const hasMore = Boolean(j.has_more);
     const nextOffset = Number(j.cursor ?? (offset + 20));
     if (!hasMore || !Number.isFinite(nextOffset) || nextOffset <= offset) break;
     offset = nextOffset;
+  }
+
+  if (sortKey === 'comment') {
+    candidates.sort((a, b) => (b.total_comments || 0) - (a.total_comments || 0));
+  } else if (sortKey === 'collect') {
+    candidates.sort((a, b) => (b.collect_count || 0) - (a.collect_count || 0));
   }
 
   if (!candidates.length && !shouldStop()) {
@@ -350,7 +393,7 @@ export async function searchDouyinVideosByKeyword(keyword, {
     }
   }
 
-  return { tabId: activeTabId, candidates };
+  return { tabId: activeTabId, candidates: candidates.slice(0, maxCandidates) };
 }
 
 export async function collectDouyinKeywordComments(keyword, {
@@ -358,16 +401,20 @@ export async function collectDouyinKeywordComments(keyword, {
   commentsPerVideo = 20,
   minTotalComments = 0,
   sortType = '0',
+  publishTime = '0',
   onLog = () => {},
   shouldStop = () => false,
 } = {}) {
   const limiter = createRateLimiter(MIN_REQ_INTERVAL_MS);
   const tab = await ensurePlatformTab('douyin', { onLog, shouldStop });
 
-  onLog(`正在抖音搜索关键词「${keyword}」…`);
+  const sortLabel = DY_SORT_LABELS[String(sortType || '0')] || '综合排序';
+  const timeLabel = DY_TIME_LABELS[Number(publishTime) || 0] || '不限';
+  onLog(`正在抖音搜索关键词「${keyword}」（排序：${sortLabel}，发布时间：${timeLabel}）…`);
   const { candidates } = await searchDouyinVideosByKeyword(keyword, {
     maxCandidates: Math.max(20, videoCount * 4),
     sortType,
+    publishTime,
     tabId: tab.id,
     onLog,
     shouldStop,
@@ -376,7 +423,7 @@ export async function collectDouyinKeywordComments(keyword, {
 
   if (shouldStop()) return { videoDone: 0, comments: [], stopped: true };
   if (!candidates.length) {
-    throw new Error(`未在抖音搜索到关键词「${keyword}」相关视频（请确认已登录 douyin.com 或更换关键词）`);
+    throw new Error(`未在抖音搜索到符合条件的「${keyword}」相关视频（请确认已登录 douyin.com 或放宽发布时间）`);
   }
   onLog(`搜到 ${candidates.length} 个候选视频，开始按条件筛选并采集前 ${videoCount} 个…`);
 

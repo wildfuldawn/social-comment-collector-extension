@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "评论与公开内容采集助手",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "B站/抖音单条与关键词批量评论采集导出（CSV/JSON + DeepSeek AI 自定义提示词分析），以及 B站/抖音无水印作品下载。",
   "icons": {
     "16": "icons/icon16.png",

@@ -228,11 +228,15 @@ $('btnCmStart').addEventListener('click', async () => {
       const videoCount = Math.max(1, Math.min(20, Number($('cmVideoCount').value) || 5));
       const perVideo = Math.max(5, Math.min(100, Number($('cmPerVideo').value) || 20));
       const minTotal = Math.max(0, Number($('cmMinTotal').value) || 0);
+      const searchOrder = $('cmOrder').value || 'totalrank';
+      const publishDays = Number($('cmPubTime').value || 0);
       const res = await collectKeywordComments(kw, {
         videoCount,
         commentsPerVideo: perVideo,
         minTotalComments: minTotal,
         sortMode,
+        searchOrder,
+        publishDays,
         onLog: (m) => appendLog('cmLog', m),
         shouldStop: () => cmStopFlag,
       });
@@ -405,11 +409,13 @@ $('btnDyStart').addEventListener('click', async () => {
       const perVideo = Math.max(5, Math.min(100, Number($('dyPerVideo').value) || 20));
       const minTotal = Math.max(0, Number($('dyMinTotal').value) || 0);
       const sortType = $('dyKeywordSort').value || '0';
+      const publishTime = $('dyPubTime').value || '0';
       const res = await collectDouyinKeywordComments(kw, {
         videoCount,
         commentsPerVideo: perVideo,
         minTotalComments: minTotal,
         sortType,
+        publishTime,
         onLog: (m) => appendLog('dyLog', m),
         shouldStop: () => dyStopFlag,
       });

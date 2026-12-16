@@ -154,41 +154,102 @@ export async function collectVideoComments(bvidOrUrl, {
   return { meta, comments: rows };
 }
 
-export async function searchBiliVideosByKeyword(keyword, { maxCandidates = 20 } = {}) {
-  const qs = await signWbi({
-    search_type: 'video',
-    keyword,
-    page: 1,
-    page_size: Math.min(40, Math.max(10, maxCandidates)),
-  });
-  const r = await fetch(`https://api.bilibili.com/x/web-interface/wbi/search/type?${qs}`, { credentials: 'include' });
-  const j = await r.json();
-  if (j.code !== 0) {
-    throw new Error(`B 站搜索接口返回 (${j.code})：${j.message || '请确认已登录 B 站'}`);
+export async function searchBiliVideosByKeyword(keyword, {
+  maxCandidates = 20,
+  order = 'totalrank', // totalrank=综合, pubdate=最新发布, click=最多播放, scores=最多评论, stow=最多收藏, dm=最多弹幕
+  publishDays = 0,     // 0=不限, 1=一天内, 7=一周内, 30=一月内, 180=半年内
+  shouldStop = () => false,
+} = {}) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const days = Number(publishDays) || 0;
+  const pubBegin = days > 0 ? nowSec - days * 86400 : 0;
+  const pubEnd = days > 0 ? nowSec : 0;
+
+  const out = [];
+  const seen = new Set();
+  const pageSize = Math.min(40, Math.max(20, maxCandidates));
+
+  for (let page = 1; page <= 5 && out.length < maxCandidates; page++) {
+    if (shouldStop()) break;
+    const params = {
+      search_type: 'video',
+      keyword,
+      order: order || 'totalrank',
+      page,
+      page_size: pageSize,
+    };
+    if (pubBegin > 0) {
+      params.pubtime_begin_s = pubBegin;
+      params.pubtime_end_s = pubEnd;
+    }
+    const qs = await signWbi(params);
+    const r = await fetch(`https://api.bilibili.com/x/web-interface/wbi/search/type?${qs}`, { credentials: 'include' });
+    const j = await r.json();
+    if (j.code !== 0) {
+      throw new Error(`B 站搜索接口返回 (${j.code})：${j.message || '请确认已登录 B 站'}`);
+    }
+    const list = (j.data && j.data.result) || [];
+    if (!list.length) break;
+
+    for (const x of list) {
+      if (!x || !x.bvid || seen.has(x.bvid)) continue;
+      const pubdate = Number(x.pubdate || 0);
+      if (pubBegin > 0 && pubdate > 0 && pubdate < pubBegin) continue;
+      seen.add(x.bvid);
+      out.push({
+        bvid: x.bvid,
+        title: String(x.title || '').replace(/<[^>]+>/g, '').trim(),
+        author: String(x.author || ''),
+        review: Number(x.review || 0),
+        pubdate,
+      });
+      if (out.length >= maxCandidates) break;
+    }
+    const numPages = Number((j.data && j.data.numPages) || 1);
+    if (page >= numPages) break;
+    await sleep(650);
   }
-  const list = (j.data && j.data.result) || [];
-  return list
-    .filter((x) => x && x.bvid)
-    .map((x) => ({
-      bvid: x.bvid,
-      title: String(x.title || '').replace(/<[^>]+>/g, '').trim(),
-      author: String(x.author || ''),
-      review: Number(x.review || 0),
-      pubdate: Number(x.pubdate || 0),
-    }));
+  return out;
 }
+
+const BILI_ORDER_LABELS = {
+  totalrank: '综合排序',
+  pubdate: '最新发布',
+  click: '最多播放',
+  scores: '最多评论',
+  stow: '最多收藏',
+  dm: '最多弹幕',
+};
+const PUB_TIME_LABELS = {
+  0: '不限',
+  1: '一天内',
+  7: '一周内',
+  30: '一个月内',
+  180: '半年内',
+};
 
 export async function collectKeywordComments(keyword, {
   videoCount = 5,
   commentsPerVideo = 20,
   minTotalComments = 0,
   sortMode = 3,
+  searchOrder = 'totalrank',
+  publishDays = 0,
   onLog = () => {},
   shouldStop = () => false,
 } = {}) {
-  onLog(`正在 B 站搜索关键词「${keyword}」…`);
-  const candidates = await searchBiliVideosByKeyword(keyword, { maxCandidates: Math.max(20, videoCount * 3) });
-  if (!candidates.length) throw new Error(`未在 B 站搜索到关键词「${keyword}」相关视频`);
+  const orderLabel = BILI_ORDER_LABELS[searchOrder] || '综合排序';
+  const timeLabel = PUB_TIME_LABELS[Number(publishDays) || 0] || '不限';
+  onLog(`正在 B 站搜索关键词「${keyword}」（排序：${orderLabel}，发布时间：${timeLabel}）…`);
+  const candidates = await searchBiliVideosByKeyword(keyword, {
+    maxCandidates: Math.max(20, videoCount * 3),
+    order: searchOrder,
+    publishDays,
+    shouldStop,
+  });
+  if (!candidates.length) {
+    throw new Error(`未在 B 站搜索到符合条件的「${keyword}」相关视频（可尝试放宽发布时间或换排序）`);
+  }
   onLog(`搜到 ${candidates.length} 个候选视频，开始按条件筛选并采集前 ${videoCount} 个…`);
 
   const allComments = [];

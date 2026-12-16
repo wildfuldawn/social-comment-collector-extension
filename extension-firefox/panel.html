@@ -80,6 +80,29 @@
             <input id="cmMinTotal" type="number" min="0" value="0" title="仅采总评论数不低于此值的视频，0表示不限">
           </div>
         </div>
+        <div class="row2">
+          <div class="field">
+            <label for="cmOrder">排序依据</label>
+            <select id="cmOrder">
+              <option value="totalrank" selected>综合排序</option>
+              <option value="pubdate">最新发布</option>
+              <option value="click">最多播放</option>
+              <option value="scores">最多评论</option>
+              <option value="stow">最多收藏</option>
+              <option value="dm">最多弹幕</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cmPubTime">发布时间</label>
+            <select id="cmPubTime">
+              <option value="0" selected>不限</option>
+              <option value="1">一天内</option>
+              <option value="7">一周内</option>
+              <option value="30">一个月内</option>
+              <option value="180">半年内</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       <div class="btn-row">
@@ -154,29 +177,40 @@
       <div id="dyKeywordBox" hidden>
         <div class="field">
           <label for="dyKeyword">搜索关键词</label>
-          <input id="dyKeyword" type="text" placeholder="如：有线耳机 或 成都 探店">
+          <input id="dyKeyword" type="text" placeholder="如：餐饮设计 或 成都 探店">
         </div>
-        <div class="row2">
+        <div class="row3">
           <div class="field">
-            <label for="dyVideoCount">视频数量上限</label>
+            <label for="dyVideoCount">视频数量</label>
             <input id="dyVideoCount" type="number" min="1" max="20" value="3">
           </div>
           <div class="field">
             <label for="dyPerVideo">每视频评论</label>
             <input id="dyPerVideo" type="number" min="5" max="100" value="20">
           </div>
-        </div>
-        <div class="row2">
           <div class="field">
             <label for="dyMinTotal">评论数门槛</label>
             <input id="dyMinTotal" type="number" min="0" value="0" title="仅采总评论数不低于此值的视频，0表示不限">
           </div>
+        </div>
+        <div class="row2">
           <div class="field">
-            <label for="dyKeywordSort">排序方式</label>
+            <label for="dyKeywordSort">排序依据</label>
             <select id="dyKeywordSort">
               <option value="0" selected>综合排序</option>
-              <option value="1">最多点赞</option>
               <option value="2">最新发布</option>
+              <option value="1">最多点赞</option>
+              <option value="comment">最多评论</option>
+              <option value="collect">最多收藏</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="dyPubTime">发布时间</label>
+            <select id="dyPubTime">
+              <option value="0" selected>不限</option>
+              <option value="1">一天内</option>
+              <option value="7">一周内</option>
+              <option value="180">半年内</option>
             </select>
           </div>
         </div>
