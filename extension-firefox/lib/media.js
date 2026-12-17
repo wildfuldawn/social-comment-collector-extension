@@ -1,6 +1,7 @@
 /**
- * 作品下载：B 站视频 + 抖音视频 / 图集（走 /note/{id} RSC 流解析无水印源地址）。
+ * 作品下载：B 站视频 + 抖音视频 / 图集（支持 /note/{id} RSC/RENDER_DATA 解析 + 抖音页面签名接口 /aweme/v1/web/aweme/detail/ 自动回退）。
  */
+import { callPlatformTab, ensurePlatformTab } from './page_bridge.js';
 
 function safeName(s, max = 42) {
   return String(s || 'media')
@@ -131,6 +132,7 @@ function extractBalanced(str, start) {
 }
 
 function findDouyinDetail(html, ident) {
+  // 1) RSC __pace_f 流
   const stream = rscStream(html);
   const re = /"aweme"\s*:\s*\{/g;
   let m;
@@ -139,17 +141,45 @@ function findDouyinDetail(html, ident) {
     if (!chunk) continue;
     try {
       const aweme = JSON.parse(chunk);
-      const detail = aweme.detail || {};
-      if (String(detail.awemeId || detail.aweme_id) === ident) return detail;
+      const detail = aweme.detail || aweme;
+      if (detail && String(detail.awemeId || detail.aweme_id) === ident) return detail;
+    } catch {}
+  }
+  // 2) RENDER_DATA 兜底
+  const rd = html.match(/<script[^>]+id="RENDER_DATA"[^>]*>([\s\S]*?)<\/script>/i);
+  if (rd && rd[1]) {
+    try {
+      const decoded = decodeURIComponent(rd[1]);
+      const obj = JSON.parse(decoded);
+      const stack = [obj];
+      while (stack.length) {
+        const cur = stack.pop();
+        if (!cur || typeof cur !== 'object') continue;
+        if (String(cur.awemeId || cur.aweme_id) === ident && (cur.video || cur.images)) {
+          return cur;
+        }
+        for (const v of Object.values(cur)) {
+          if (v && typeof v === 'object') stack.push(v);
+        }
+      }
     } catch {}
   }
   return null;
 }
 
+function normalizeUrl(u) {
+  if (typeof u !== 'string') return '';
+  const s = u.trim();
+  if (s.startsWith('//')) return 'https:' + s;
+  return s.startsWith('http://') || s.startsWith('https://') ? s : '';
+}
+
 function srcList(node) {
   const out = [];
-  if (typeof node === 'string' && node.startsWith('http')) out.push(node);
-  else if (Array.isArray(node)) {
+  if (typeof node === 'string') {
+    const u = normalizeUrl(node);
+    if (u) out.push(u);
+  } else if (Array.isArray(node)) {
     for (const item of node) out.push(...srcList(item));
   } else if (node && typeof node === 'object') {
     for (const k of ['src', 'urlList', 'url_list', 'url', 'playAddr', 'play_addr']) {
@@ -159,33 +189,108 @@ function srcList(node) {
   return out;
 }
 
+function rankImageUrl(u) {
+  const lower = u.toLowerCase();
+  const isWater = lower.includes('tplv-dy-water') ? 1 : 0;
+  const pathPart = lower.split('?')[0];
+  const extScore = /\.(jpe?g)$/.test(pathPart) ? 0 : /\.webp$/.test(pathPart) ? 1 : 2;
+  return isWater * 10 + extScore;
+}
+
+function rankVideoUrl(u) {
+  const lower = u.toLowerCase();
+  const isWm = lower.includes('playwm') ? 10 : 0;
+  const isDirectVod = /douyinvod\.com|zjcdn\.com|bytevcloudcdn|volccdn/.test(lower) ? 0 : 2;
+  return isWm + isDirectVod;
+}
+
+async function fetchDouyinDetailViaTab(id, onLog) {
+  onLog(`页面直连未解析到作品数据，切换通过抖音标签页签名接口获取 ${id}…`);
+  const tab = await ensurePlatformTab('douyin', { onLog });
+
+  // 先看页面是否已经被动截获过该作品详情
+  try {
+    const capResp = await callPlatformTab(tab.id, 'douyin', 'getCaptures', { endpoint: 'detail' }, { timeoutMs: 3000 });
+    const caps = (capResp && capResp.ok && Array.isArray(capResp.data)) ? capResp.data : [];
+    for (let i = caps.length - 1; i >= 0; i--) {
+      const d = caps[i] && caps[i].data && caps[i].data.aweme_detail;
+      if (d && String(d.aweme_id || d.awemeId) === id) {
+        return { detail: d, tabId: tab.id };
+      }
+    }
+  } catch {}
+
+  const resp = await callPlatformTab(tab.id, 'douyin', 'request', {
+    method: 'GET',
+    path: '/aweme/v1/web/aweme/detail/',
+    params: { aweme_id: id },
+  }, { timeoutMs: 18000 });
+
+  if (resp && resp.ok && resp.data && resp.data.aweme_detail) {
+    return { detail: resp.data.aweme_detail, tabId: tab.id };
+  }
+  const errMsg = (resp && resp.error) || '签名接口未返回作品详情';
+  return { detail: null, tabId: tab.id, error: errMsg };
+}
+
 export async function downloadDouyinWork(kind, text, onLog = () => {}) {
   const id = await resolveDouyinId(text);
-  // 无论图集还是视频，完整 RSC 数据都在 /note/{id}
+  let detail = null;
+  let tabId = null;
+  let apiError = '';
+
+  // 1) 优先尝试 /note/{id} 页面直连解析（最快，无需切换标签页）
   const pageUrl = `https://www.douyin.com/note/${id}`;
   onLog(`正在读取抖音作品页 /note/${id}…`);
-  const r = await fetch(pageUrl, { credentials: 'include' });
-  if (!r.ok) {
-    throw new Error(`抖音返回 HTTP ${r.status}，请先在当前浏览器打开一次 douyin.com 刷新会话后重试`);
-  }
-  const html = await r.text();
-  if (html.includes('_$jsvmprt') && html.length < 40000) {
-    throw new Error('命中抖音风控壳，请先在当前浏览器新标签页打开一次 douyin.com 后重试');
-  }
-  const detail = findDouyinDetail(html, id);
+  try {
+    const r = await fetch(pageUrl, { credentials: 'include' });
+    if (r.ok) {
+      const html = await r.text();
+      if (!(html.includes('_$jsvmprt') && html.length < 40000)) {
+        detail = findDouyinDetail(html, id);
+      }
+    }
+  } catch {}
+
+  // 2) 若 /note/{id} 未解析到（例如合集视频/页面改版/风控壳），自动回退到页面 MAIN world 签名接口
   if (!detail) {
-    throw new Error('未能解析到作品数据，请确认作品公开且当前浏览器已访问过 douyin.com');
+    const viaTab = await fetchDouyinDetailViaTab(id, onLog);
+    detail = viaTab.detail;
+    tabId = viaTab.tabId;
+    apiError = viaTab.error || '';
   }
 
-  const images = detail.images || [];
+  // 3) 若仍未取到且当前打开的视频页正在播放该作品，尝试直接读取页面 <video> 播放流兜底
+  if (!detail && kind === 'video' && tabId) {
+    try {
+      const pv = await callPlatformTab(tabId, 'douyin', 'getPageVideoSrc', {}, { timeoutMs: 3000 });
+      if (pv && pv.ok && pv.data && pv.data.href && pv.data.href.includes(id) && pv.data.urls && pv.data.urls.length) {
+        const fname = `抖音视频/${id}_${safeName(pv.data.title.replace(/\s*-\s*抖音.*$/, '') || 'video', 28)}.mp4`;
+        onLog('已从当前播放页提取视频流地址，开始下载…');
+        await downloadUrl(pv.data.urls[0], fname);
+        return { id, title: pv.data.title || id, files: [fname] };
+      }
+    } catch {}
+  }
+
+  if (!detail) {
+    throw new Error(
+      apiError
+        ? `未能解析到作品数据（${apiError}），请确认作品公开且当前浏览器已登录 douyin.com`
+        : '未能解析到作品数据，请确认作品公开且当前浏览器已访问并登录 douyin.com',
+    );
+  }
+
+  const images = Array.isArray(detail.images) ? detail.images : [];
   const files = [];
   if (kind === 'note') {
     if (!images.length) throw new Error('该作品没有图集，请切换为「抖音视频」');
     onLog(`解析到 ${images.length} 张无水印原图，开始下载…`);
     for (let i = 0; i < images.length; i++) {
-      const urls = srcList(
-        images[i].downloadUrlList || images[i].download_url_list || images[i].urlList || images[i].url_list,
-      );
+      const urls = [
+        ...srcList(images[i].urlList || images[i].url_list),
+        ...srcList(images[i].downloadUrlList || images[i].download_url_list),
+      ].sort((a, b) => rankImageUrl(a) - rankImageUrl(b));
       if (!urls.length) continue;
       const fname = `抖音图集/${id}/${id}_${String(i + 1).padStart(2, '0')}.jpg`;
       await downloadUrl(urls[0], fname);
@@ -194,12 +299,15 @@ export async function downloadDouyinWork(kind, text, onLog = () => {}) {
   } else {
     if (images.length) throw new Error('该作品是图集，请切换为「抖音图集」');
     const video = detail.video || {};
+    const bitRates = Array.isArray(video.bitRateList)
+      ? video.bitRateList
+      : (Array.isArray(video.bit_rate) ? video.bit_rate : []);
     const urls = [
       ...srcList(video.playAddr || video.play_addr),
-      ...((video.bitRateList || []).flatMap((g) => srcList(g.playAddr || g.play_addr))),
+      ...bitRates.flatMap((g) => srcList(g && (g.playAddr || g.play_addr))),
       ...srcList(video.downloadAddr || video.download_addr),
-      ...(typeof video.playApi === 'string' && video.playApi.startsWith('http') ? [video.playApi] : []),
-    ];
+      ...(normalizeUrl(video.playApi || video.play_api) ? [normalizeUrl(video.playApi || video.play_api)] : []),
+    ].sort((a, b) => rankVideoUrl(a) - rankVideoUrl(b));
     if (!urls.length) throw new Error('未找到可下载的视频播放地址');
     const fname = `抖音视频/${id}_${safeName(detail.desc || 'video', 28)}.mp4`;
     onLog('已获取无水印视频地址，开始下载…');

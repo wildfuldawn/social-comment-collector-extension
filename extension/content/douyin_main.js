@@ -286,6 +286,26 @@
       return { ok: true, data: runtimeState.captures[ep] || [] };
     }
 
+    if (action === 'getPageVideoSrc') {
+      const urls = [];
+      try {
+        document.querySelectorAll('video, video source').forEach((el) => {
+          const s = el.currentSrc || el.src || el.getAttribute('src') || '';
+          if (typeof s === 'string' && /^https?:\/\//i.test(s) && !urls.includes(s)) {
+            urls.push(s);
+          }
+        });
+      } catch {}
+      return {
+        ok: true,
+        data: {
+          href: location.href,
+          title: document.title || '',
+          urls,
+        },
+      };
+    }
+
     return { ok: false, code: 'UNKNOWN_ACTION', error: `未知操作：${action}` };
   }
 
