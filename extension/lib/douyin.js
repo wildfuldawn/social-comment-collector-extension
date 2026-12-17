@@ -74,6 +74,30 @@ async function douyinRequest(tabId, path, params, { shouldStop, waitTurn }) {
 }
 
 async function fetchVideoMeta(tabId, awemeId, { shouldStop, waitTurn }) {
+  // 0) 优先复用页面已被动截获的作品详情（免多发请求）
+  try {
+    const capResp = await callPlatformTab(tabId, 'douyin', 'getCaptures', { endpoint: 'detail' }, { shouldStop, timeoutMs: 3000 });
+    const caps = (capResp && capResp.ok && Array.isArray(capResp.data)) ? capResp.data : [];
+    for (let i = caps.length - 1; i >= 0; i--) {
+      const d = caps[i] && caps[i].data && caps[i].data.aweme_detail;
+      if (d && String(d.aweme_id || d.awemeId) === awemeId) {
+        const isNote = Boolean((d.images && d.images.length) || d.aweme_type === 68);
+        return {
+          id: String(d.aweme_id || awemeId),
+          title: String(d.desc || '').replace(/\r?\n/g, ' ').trim() || awemeId,
+          author: String((d.author && d.author.nickname) || ''),
+          published_at: fmtTimestamp(d.create_time),
+          total_comments: parseCount(d.statistics && d.statistics.comment_count),
+          url: isNote
+            ? `https://www.douyin.com/note/${d.aweme_id || awemeId}`
+            : `https://www.douyin.com/video/${d.aweme_id || awemeId}`,
+        };
+      }
+    }
+  } catch (err) {
+    if (err instanceof StopRequestedError) throw err;
+  }
+
   try {
     const j = await douyinRequest(tabId, '/aweme/v1/web/aweme/detail/', {
       aweme_id: awemeId,
@@ -167,7 +191,27 @@ export async function collectDouyinVideoComments(idOrUrl, {
       throw err;
     }
 
-    const list = Array.isArray(j.comments) ? j.comments : [];
+    let list = Array.isArray(j.comments) ? j.comments : [];
+    // 若第 1 页接口意外返回空，尝试复用页面已被动截获的同视频评论响应
+    if (page === 1 && !list.length) {
+      try {
+        const capResp = await callPlatformTab(activeTabId, 'douyin', 'getCaptures', { endpoint: 'comment' }, { shouldStop, timeoutMs: 3000 });
+        const caps = (capResp && capResp.ok && Array.isArray(capResp.data)) ? capResp.data : [];
+        const hit = [...caps].reverse().find(
+          (c) => c && c.meta && c.meta.aweme_id === awemeId && c.data && Array.isArray(c.data.comments) && c.data.comments.length,
+        );
+        if (hit) {
+          j = hit.data;
+          list = j.comments;
+          onLog(`  已复用当前视频页截获的评论数据（+${list.length} 条候选）`);
+        }
+      } catch (capErr) {
+        if (capErr instanceof StopRequestedError) {
+          stopped = true;
+          break;
+        }
+      }
+    }
     if (!list.length) {
       if (page === 1 && !rows.length) {
         const loggedIn = await hasDouyinLoginCookie();
@@ -278,6 +322,38 @@ const DY_TIME_LABELS = {
   180: '半年内',
 };
 
+async function captureSearchFromRealPage(tabId, keyword, apiSort, pubKey, { onLog, shouldStop }) {
+  const qs = new URLSearchParams({ type: 'video' });
+  if (apiSort && apiSort !== '0') qs.set('sort_type', apiSort);
+  if (pubKey && pubKey !== '0') qs.set('publish_time', pubKey);
+  const searchUrl = `https://www.douyin.com/search/${encodeURIComponent(keyword)}?${qs.toString()}`;
+  onLog('直连搜索接口返回空，正在通过抖音真实搜索页截获搜索结果…');
+  const startTs = Date.now();
+  await chrome.tabs.update(tabId, { url: searchUrl });
+
+  // 等待真实搜索页加载并触发页面自身签名请求（最长 9 秒，随时可中止）
+  for (let i = 0; i < 18; i++) {
+    await sleepWithStop(500, shouldStop);
+    if (shouldStop()) throw new StopRequestedError();
+    try {
+      const capResp = await callPlatformTab(tabId, 'douyin', 'getCaptures', { endpoint: 'search' }, {
+        shouldStop,
+        timeoutMs: 3000,
+      });
+      const caps = (capResp && capResp.ok && Array.isArray(capResp.data)) ? capResp.data : [];
+      const fresh = [...caps].reverse().find(
+        (c) => c && c.ts >= startTs - 2000 && c.data && Array.isArray(c.data.data) && c.data.data.length,
+      );
+      if (fresh) {
+        return fresh.data;
+      }
+    } catch (err) {
+      if (err instanceof StopRequestedError) throw err;
+    }
+  }
+  return null;
+}
+
 export async function searchDouyinVideosByKeyword(keyword, {
   maxCandidates = 20,
   sortType = '0',     // '0'=综合, '1'=最多点赞, '2'=最新发布, 'comment'=最多评论, 'collect'=最多收藏
@@ -309,73 +385,99 @@ export async function searchDouyinVideosByKeyword(keyword, {
   const candidates = [];
   const seen = new Set();
   let offset = 0;
-  let searchPath = '/aweme/v1/web/general/search/';
+  let filteredOutByTime = 0;
+  let searchRoute = { path: '/aweme/v1/web/general/search/', channel: 'aweme_video_web', source: 'tab_search' };
 
-  for (let page = 1; page <= MAX_PAGES && candidates.length < targetPool; page++) {
-    if (shouldStop()) break;
+  const buildSearchParams = (route, curOffset) => {
     const params = {
       keyword,
-      search_channel: 'aweme_video_web',
+      search_channel: route.channel,
       count: 20,
-      offset,
+      offset: curOffset,
       sort_type: apiSort,
       publish_time: pubKey,
     };
+    if (route.source) params.search_source = route.source;
     if (hasFilter) {
+      params.query_correct_type = '1';
       params.is_filter_search = '1';
       params.filter_selected = JSON.stringify({
         sort_type: apiSort,
         publish_time: pubKey,
       });
     }
+    return params;
+  };
 
-    let j;
+  // 第 1 页依次探测 3 个抖音搜索端点（兼容筛选模式与不同账号灰度）
+  const fallbackRoutes = [
+    { path: '/aweme/v1/web/search/item/', channel: 'aweme_video_web', source: 'tab_search' },
+    { path: '/aweme/v1/web/general/search/single/', channel: 'aweme_general', source: 'normal_search' },
+  ];
+
+  for (let page = 1; page <= MAX_PAGES && candidates.length < targetPool; page++) {
+    if (shouldStop()) break;
+    let params = buildSearchParams(searchRoute, offset);
+
+    let j = null;
+    let items = [];
     try {
-      j = await douyinRequest(activeTabId, searchPath, params, { shouldStop, waitTurn: limiter });
+      j = await douyinRequest(activeTabId, searchRoute.path, params, { shouldStop, waitTurn: limiter });
+      items = extractSearchVideos(j.data);
     } catch (err) {
       if (err instanceof StopRequestedError) break;
-      // 若 /general/search/ 404，透明降级到 /general/search/single/
-      if (page === 1 && searchPath === '/aweme/v1/web/general/search/' && err.status === 404) {
-        searchPath = '/aweme/v1/web/general/search/single/';
-        j = await douyinRequest(activeTabId, searchPath, params, { shouldStop, waitTurn: limiter });
-      } else {
+      if (err instanceof PlatformError && (err.code === 'LOGIN_REQUIRED' || err.code === 'CAPTCHA')) {
         throw err;
+      }
+      if (page > 1) throw err;
+    }
+
+    // 第 1 页返回空时，自动依次回退到 /search/item/ 和 /general/search/single/
+    if (page === 1 && !items.length && !shouldStop()) {
+      for (const alt of fallbackRoutes) {
+        if (shouldStop()) break;
+        try {
+          const altParams = buildSearchParams(alt, offset);
+          const jAlt = await douyinRequest(activeTabId, alt.path, altParams, { shouldStop, waitTurn: limiter });
+          const altItems = extractSearchVideos(jAlt.data);
+          if (altItems.length) {
+            searchRoute = alt;
+            j = jAlt;
+            items = altItems;
+            break;
+          }
+        } catch (altErr) {
+          if (altErr instanceof StopRequestedError) break;
+          if (altErr instanceof PlatformError && (altErr.code === 'LOGIN_REQUIRED' || altErr.code === 'CAPTCHA')) {
+            throw altErr;
+          }
+        }
       }
     }
 
-    let items = extractSearchVideos(j.data);
-    // 某些账号环境下 /general/search/ 返回空 data，尝试一次 /general/search/single/
-    if (page === 1 && !items.length && searchPath === '/aweme/v1/web/general/search/' && !shouldStop()) {
-      try {
-        const j2 = await douyinRequest(activeTabId, '/aweme/v1/web/general/search/single/', params, {
-          shouldStop,
-          waitTurn: limiter,
-        });
-        const items2 = extractSearchVideos(j2.data);
-        if (items2.length) {
-          searchPath = '/aweme/v1/web/general/search/single/';
-          j = j2;
-          items = items2;
-        }
-      } catch (err2) {
-        if (err2 instanceof StopRequestedError) break;
-        if (err2 instanceof PlatformError && (err2.code === 'LOGIN_REQUIRED' || err2.code === 'CAPTCHA')) {
-          throw err2;
-        }
+    // 若 3 个直连搜索接口都返回空，最后通过抖音真实搜索页触发页面自身搜索并截获响应
+    if (page === 1 && !items.length && !shouldStop()) {
+      const captured = await captureSearchFromRealPage(activeTabId, keyword, apiSort, pubKey, { onLog, shouldStop });
+      if (captured) {
+        j = captured;
+        items = extractSearchVideos(captured.data);
       }
     }
 
     if (!items.length) break;
     for (const it of items) {
       if (seen.has(it.id)) continue;
-      if (cutoffSec > 0 && it.create_time > 0 && it.create_time < cutoffSec) continue;
+      if (cutoffSec > 0 && it.create_time > 0 && it.create_time < cutoffSec) {
+        filteredOutByTime++;
+        continue;
+      }
       seen.add(it.id);
       candidates.push(it);
       if (candidates.length >= targetPool) break;
     }
 
-    const hasMore = Boolean(j.has_more);
-    const nextOffset = Number(j.cursor ?? (offset + 20));
+    const hasMore = Boolean(j && j.has_more);
+    const nextOffset = Number((j && j.cursor) ?? (offset + 20));
     if (!hasMore || !Number.isFinite(nextOffset) || nextOffset <= offset) break;
     offset = nextOffset;
   }
@@ -387,6 +489,9 @@ export async function searchDouyinVideosByKeyword(keyword, {
   }
 
   if (!candidates.length && !shouldStop()) {
+    if (filteredOutByTime > 0) {
+      throw new Error(`搜到 ${filteredOutByTime} 条候选视频，但发布时间均早于所选范围，请放宽「发布时间」后重试`);
+    }
     const loggedIn = await hasDouyinLoginCookie();
     if (!loggedIn) {
       throw new PlatformError('未检测到抖音登录态，搜索结果为空；请先在当前浏览器登录 douyin.com 后重试', 'LOGIN_REQUIRED');

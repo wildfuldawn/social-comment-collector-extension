@@ -23,11 +23,32 @@
     },
   };
 
+  function classifyEndpoint(urlStr) {
+    if (typeof urlStr !== 'string') return '';
+    if (urlStr.includes('/aweme/v1/web/general/search') || urlStr.includes('/aweme/v1/web/search/item')) return 'search';
+    if (urlStr.includes('/aweme/v1/web/comment/list')) return 'comment';
+    if (urlStr.includes('/aweme/v1/web/aweme/detail')) return 'detail';
+    return '';
+  }
+
+  function extractQueryMeta(urlStr) {
+    try {
+      const u = new URL(urlStr, location.origin);
+      return {
+        keyword: u.searchParams.get('keyword') || '',
+        aweme_id: u.searchParams.get('aweme_id') || '',
+        cursor: u.searchParams.get('cursor') || '',
+      };
+    } catch {
+      return {};
+    }
+  }
+
   function recordCapture(kind, url, json) {
     const arr = runtimeState.captures[kind];
     if (!arr) return;
-    arr.push({ ts: Date.now(), url, data: json });
-    if (arr.length > 20) arr.shift();
+    arr.push({ ts: Date.now(), url, meta: extractQueryMeta(url), data: json });
+    if (arr.length > 25) arr.shift();
     try {
       window.postMessage({
         __channel: CHANNEL,
@@ -51,14 +72,6 @@
         runtimeState.lastSignedSeen = true;
       }
     } catch {}
-  }
-
-  function classifyEndpoint(urlStr) {
-    if (typeof urlStr !== 'string') return '';
-    if (urlStr.includes('/aweme/v1/web/general/search')) return 'search';
-    if (urlStr.includes('/aweme/v1/web/comment/list')) return 'comment';
-    if (urlStr.includes('/aweme/v1/web/aweme/detail')) return 'detail';
-    return '';
   }
 
   // 在 document_start 先挂底层 hook，bdms 后续会包在更外层，因此我们既能截获页面请求，也能观测 bdms 是否已补签名

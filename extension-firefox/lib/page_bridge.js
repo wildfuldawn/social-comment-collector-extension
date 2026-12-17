@@ -246,6 +246,17 @@ export async function ensurePlatformTab(platform, {
     );
   }
 
+  // 抖音新开标签页时，等待页面原生 bdms 签名脚本初始化完成（最多 4 秒，可随时中断）
+  if (platform === 'douyin' && pingResp.data && !pingResp.data.hasBdms) {
+    onLog('正在等待抖音页面签名环境（bdms）初始化…');
+    for (let i = 0; i < 8; i++) {
+      await sleepWithStop(500, shouldStop);
+      if (shouldStop()) throw new StopRequestedError();
+      const check = await callPlatformTab(tab.id, platform, 'ping', {}, { shouldStop, timeoutMs: 3000 });
+      if (check && check.ok && check.data && check.data.hasBdms) break;
+    }
+  }
+
   return tab;
 }
 
